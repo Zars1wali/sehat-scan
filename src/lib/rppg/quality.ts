@@ -93,7 +93,7 @@ export function evaluateScanQuality(
 
   if (mode === 'face') {
     if (avgLuma < 48) issues.push('too_dark');
-    if (avgLuma > 228 || avgClip > 0.12) issues.push('too_bright');
+    if (avgLuma > 233 || avgClip > 0.20) issues.push('too_bright');
     if (avgSkin < 0.50) issues.push('face_not_centered');
     if (avgMotion > 0.045) issues.push('excessive_motion');
   } else {

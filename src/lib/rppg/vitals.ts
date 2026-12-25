@@ -22,7 +22,7 @@ import {
   stdOf,
   welchPsd,
 } from './math.ts';
-import { detectIbiPeaks, extractBvpChrom, extractBvpFinger, extractBvpGreen, extractBvpPos } from './dsp.ts';
+import { detectIbiPeaks, extractBvpChrom, extractBvpFinger, extractBvpGreen, extractBvpPos, extractBvpRg } from './dsp.ts';
 import { computePeakToMedianRatio, computeSpectralSnrDb, evaluateScanQuality } from './quality.ts';
 import {
   buildCalibratedDeltaFeatures,
@@ -410,6 +410,7 @@ export function estimateVitals(
   } else {
     const pos = filtfiltBiquad(extractBvpPos(uR, uG, uB, TARGET_FS), cardiacFilter);
     const chrom = filtfiltBiquad(extractBvpChrom(uR, uG, uB, TARGET_FS), cardiacFilter);
+    const rg = filtfiltBiquad(extractBvpRg(uR, uG, TARGET_FS), cardiacFilter);
     const green = filtfiltBiquad(extractBvpGreen(uG, TARGET_FS), cardiacFilter);
 
     const scoreCandidate = (sig: Float64Array) => {
@@ -420,6 +421,7 @@ export function estimateVitals(
     };
     const cPos = scoreCandidate(pos);
     const cChrom = scoreCandidate(chrom);
+    const cRg = scoreCandidate(rg);
     const cGreen = scoreCandidate(green);
 
     // Multi-ROI SNR-weighted POS fusion (DistancePPG / Kumar et al. 2015 + Wang et al. 2017)
@@ -475,9 +477,9 @@ export function estimateVitals(
       }
     }
 
-    // Prefer illumination/motion-safe POS/CHROM/Multi-ROI; only let Green win when very still and clearly stronger
+    // Prefer illumination/motion-safe POS/CHROM/RG/Multi-ROI; RG wins automatically under 6500K LED blue flicker
     const avgMotion = meanOf(effective.map((s) => s.motion_px));
-    const motionSafe = cMultiPos ? [cPos, cChrom, cMultiPos] : [cPos, cChrom];
+    const motionSafe = cMultiPos ? [cPos, cChrom, cRg, cMultiPos] : [cPos, cChrom, cRg];
     motionSafe.sort((a, b) => b.snr - a.snr);
     const bestMotionSafe = motionSafe[0];
     const useGreen = avgMotion <= 0.02

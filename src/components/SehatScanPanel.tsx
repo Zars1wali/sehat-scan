@@ -36,7 +36,7 @@ const SCAN_SECONDS = 30;
 const ISSUE_TEXT: Record<QualityIssue, { en: string; ur: string }> = {
   low_fps: { en: 'Camera frame rate is slow — close other apps', ur: 'Camera slow hai — doosri apps band karein' },
   too_dark: { en: 'Too dark — face a window or bright lamp', ur: 'Andhera hai — roshni ki taraf chehra karein' },
-  too_bright: { en: 'Bright backlight — avoid light behind you', ur: 'Peechay tez roshni hai — jagah badlein' },
+  too_bright: { en: 'Harsh white light or glare — angle slightly away from overhead bulb', ur: 'Tez safed bulb ki chamak hai — roshni se thora side par hon' },
   face_not_centered: { en: 'Center your face inside the oval', ur: 'Apna chehra gheray ke andar rakhein' },
   finger_not_detected: { en: 'Cover the rear camera and flash gently with your fingertip', ur: 'Peechlay camera aur flash par ungli rakhein' },
   excessive_motion: { en: 'Hold still for accurate readings', ur: 'Bilkul saakit rahein, hilein mat' },

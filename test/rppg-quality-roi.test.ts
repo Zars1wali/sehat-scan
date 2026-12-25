@@ -272,3 +272,42 @@ test('extractFaceRoiSample emits 3 aligned patches and Multi-ROI SNR-weighted PO
   assert.ok(res.pulse_bpm !== null && Math.abs(res.pulse_bpm - trueBpm) <= 2,
     `expected Multi-ROI POS to recover ~${trueBpm} bpm despite noisy forehead, got ${res.pulse_bpm}`);
 });
+
+test('cool-white 6500K LED lit skin (204, 188, 184) passes mask while warm-white wall (215, 210, 200) is rejected', () => {
+  const W = 80; const H = 60;
+  const coolFace = makeRgbaFrame(W, H, () => [204, 188, 184]);
+  const sCool = extractFaceRoiSample(coolFace, W, H, 0, createRoiTrackerState(), { x: 16, y: 6, width: 48, height: 48 });
+  assert.ok(sCool.skin_ratio > 0.9, `expected cool-white 6500K lit skin to pass mask, got ${sCool.skin_ratio}`);
+
+  const warmWall = makeRgbaFrame(W, H, () => [215, 210, 200]);
+  const sWall = extractFaceRoiSample(warmWall, W, H, 0, createRoiTrackerState());
+  assert.equal(sWall.skin_ratio, 0, 'warm-white wall must remain rejected');
+});
+
+test('blue-channel 6500K LED beat flicker (6x pulse depth) does NOT break HR recovery via extractBvpRg', () => {
+  const trueBpm = 74;
+  const samples: FrameRgbSample[] = [];
+  for (let i = 0; i < 750; i += 1) {
+    const tMs = i * (1000 / 30);
+    const tSec = tMs / 1000;
+    const bvp = Math.sin(2 * Math.PI * (trueBpm / 60) * tSec);
+    // Simulate severe 450 nm blue emitter beat flicker at 1.5 Hz (90 bpm) — 6x stronger than real pulse!
+    const blueFlicker = 0.06 * Math.sin(2 * Math.PI * 1.5 * tSec);
+    samples.push({
+      t_ms: tMs,
+      mode: 'face',
+      r: 204 * (1 - 0.003 * bvp),
+      g: 188 * (1 - 0.010 * bvp),
+      b: 184 * (1 - 0.005 * bvp + blueFlicker),
+      skin_ratio: 0.92,
+      motion_px: 0.005,
+      luma_mean: 192,
+      clipped_ratio: 0.0,
+    });
+  }
+
+  const res = estimateVitals(samples);
+  assert.equal(res.quality.acceptable, true, JSON.stringify(res.quality));
+  assert.ok(res.pulse_bpm !== null && Math.abs(res.pulse_bpm - trueBpm) <= 2,
+    `expected ~${trueBpm} bpm despite 6x blue-channel LED flicker, got ${res.pulse_bpm}`);
+});

@@ -4,11 +4,11 @@
  */
 import type { FaceBox, FrameRgbSample, PatchRgb, RoiTrackerState, SkinProfile } from './types.ts';
 
-/** YCbCr skin bounds covering Fitzpatrick I–VI while rejecting neutral/warm-white walls. */
+/** YCbCr skin bounds covering Fitzpatrick I–VI (including cool 6500K LEDs) while rejecting neutral/warm-white walls. */
 const DEFAULT_SKIN: SkinProfile = {
   cbMin: 77,
-  cbMax: 127,
-  crMin: 133,
+  cbMax: 132,
+  crMin: 129,
   crMax: 175,
   calibratedFrames: 0,
 };
@@ -32,11 +32,14 @@ function rgbToYCbCr(r: number, g: number, b: number): [number, number, number] {
 
 function isSkinPixel(r: number, g: number, b: number, skin: SkinProfile): { ok: boolean; y: number; clipped: boolean } {
   const [y, cb, cr] = rgbToYCbCr(r, g, b);
-  const clipped = y < 12 || y > 245 || r >= 254 || g >= 254;
+  // Only flag truly blown-out pixels (minor LED forehead sheen shouldn't trigger too_bright)
+  const clipped = y < 12 || y > 246 || (r >= 253 && g >= 253 && b >= 253);
   if (y < 32 || y > 235) return { ok: false, y, clipped };
-  // Reject neutral/warm-white walls & gray backgrounds where R ≈ G ≈ B
+  // Exclude glossy forehead/cheek specular highlights under harsh overhead white LED bulbs
+  if (y > 224 && r - g < 12) return { ok: false, y, clipped };
+  // Reject neutral/warm-white walls & gray backgrounds via hemoglobin green-absorption rule
   const chromaSpan = r - Math.min(g, b);
-  if (r <= g || r <= b || chromaSpan < 14) return { ok: false, y, clipped };
+  if (r - g < 8 || r <= b || chromaSpan < 14) return { ok: false, y, clipped };
   const ok = cb >= skin.cbMin && cb <= skin.cbMax && cr >= skin.crMin && cr <= skin.crMax;
   return { ok, y, clipped };
 }

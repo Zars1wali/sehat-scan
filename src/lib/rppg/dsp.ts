@@ -136,6 +136,61 @@ export function extractBvpChrom(
 }
 
 /**
+ * Blue-flicker-immune Red-Green chrominance BVP extraction (RG).
+ * Cool-white 6500K LED bulbs suffer asymmetric 100 Hz flicker between the fast 450 nm blue GaN
+ * emitter and slower yellow phosphor afterglow, polluting the Blue channel in POS/CHROM.
+ * RG cancels common-mode brightness/motion while ignoring the Blue channel completely.
+ */
+export function extractBvpRg(
+  r: Float64Array,
+  g: Float64Array,
+  fsHz = 30,
+): Float64Array {
+  const n = Math.min(r.length, g.length);
+  if (n === 0) return new Float64Array(0);
+
+  const winLen = Math.max(24, Math.min(n, Math.round(fsHz * 1.6)));
+  const out = new Float64Array(n);
+  const counts = new Float64Array(n);
+  const rn = new Float64Array(winLen);
+  const gn = new Float64Array(winLen);
+
+  for (let start = 0; start <= n - winLen; start += 1) {
+    let mR = 0;
+    let mG = 0;
+    for (let i = 0; i < winLen; i += 1) {
+      mR += r[start + i];
+      mG += g[start + i];
+    }
+    mR = mR / winLen || 1;
+    mG = mG / winLen || 1;
+
+    for (let i = 0; i < winLen; i += 1) {
+      rn[i] = r[start + i] / mR - 1;
+      gn[i] = g[start + i] / mG - 1;
+    }
+    const sdR = stdOf(rn);
+    const sdG = stdOf(gn);
+    const alphaRaw = sdR > 1e-8 ? sdG / sdR : 1;
+    const alpha = Math.max(0.2, Math.min(2.5, alphaRaw));
+
+    let hMean = 0;
+    for (let i = 0; i < winLen; i += 1) hMean += -(gn[i] - alpha * rn[i]);
+    hMean /= winLen;
+
+    for (let i = 0; i < winLen; i += 1) {
+      out[start + i] += -(gn[i] - alpha * rn[i]) - hMean;
+      counts[start + i] += 1;
+    }
+  }
+
+  for (let i = 0; i < n; i += 1) {
+    if (counts[i] > 0) out[i] /= counts[i];
+  }
+  return out;
+}
+
+/**
  * Normalized Green-channel BVP extraction (Verkruysse et al. 2008).
  * Under stationary indoor warm-LED lighting, mobile front cameras have noisy blue channels;
  * green hemoglobin absorption alone often yields +2 to +4 dB higher SNR than POS/CHROM.
