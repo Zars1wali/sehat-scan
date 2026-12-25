@@ -1,0 +1,173 @@
+{
+  "dataset": "VitalDB (CC-BY-4.0)",
+  "model_version": "vitaldb-gbdt-v1",
+  "clinic_rows_added": 0,
+  "counts": {
+    "total_cases": 150,
+    "train_cases": 105,
+    "val_cases": 22,
+    "test_cases": 23,
+    "total_windows": 5945,
+    "test_windows": 920,
+    "total_pairs": 5795,
+    "test_pairs": 897
+  },
+  "cold_start": {
+    "windkessel_sbp": {
+      "n": 920,
+      "mae": 21.36,
+      "me": 11.47,
+      "sd": 22.86,
+      "rmse": 25.56,
+      "pct_5": 14.2,
+      "pct_10": 26.2,
+      "pct_15": 36.5
+    },
+    "windkessel_dbp": {
+      "n": 920,
+      "mae": 20.49,
+      "me": 19.41,
+      "sd": 12.61,
+      "rmse": 23.14,
+      "pct_5": 9.7,
+      "pct_10": 19.7,
+      "pct_15": 34.7
+    },
+    "gbdt_sbp": {
+      "n": 920,
+      "mae": 17.39,
+      "me": 3.73,
+      "sd": 21.27,
+      "rmse": 21.58,
+      "pct_5": 17.5,
+      "pct_10": 34.0,
+      "pct_15": 50.7
+    },
+    "gbdt_dbp": {
+      "n": 920,
+      "mae": 10.27,
+      "me": 4.1,
+      "sd": 11.91,
+      "rmse": 12.59,
+      "pct_5": 28.4,
+      "pct_10": 53.3,
+      "pct_15": 75.9
+    },
+    "gbdt_sbp_no_demo": {
+      "n": 920,
+      "mae": 16.56,
+      "me": 2.73,
+      "sd": 20.58,
+      "rmse": 20.75,
+      "pct_5": 17.0,
+      "pct_10": 34.8,
+      "pct_15": 52.7
+    },
+    "gbdt_dbp_no_demo": {
+      "n": 920,
+      "mae": 10.19,
+      "me": 4.31,
+      "sd": 11.62,
+      "rmse": 12.39,
+      "pct_5": 28.4,
+      "pct_10": 51.8,
+      "pct_15": 74.6
+    }
+  },
+  "calibrated_1cuff": {
+    "naive_hold_sbp": {
+      "n": 897,
+      "mae": 29.95,
+      "me": 21.03,
+      "sd": 34.11,
+      "rmse": 40.05,
+      "pct_5": 11.6,
+      "pct_10": 23.6,
+      "pct_15": 36.9
+    },
+    "naive_hold_dbp": {
+      "n": 897,
+      "mae": 15.08,
+      "me": 10.02,
+      "sd": 18.1,
+      "rmse": 20.68,
+      "pct_5": 27.4,
+      "pct_10": 47.9,
+      "pct_15": 61.2
+    },
+    "windkessel_sbp": {
+      "n": 897,
+      "mae": 27.42,
+      "me": 16.1,
+      "sd": 32.35,
+      "rmse": 36.12,
+      "pct_5": 12.9,
+      "pct_10": 26.1,
+      "pct_15": 39.0
+    },
+    "windkessel_dbp": {
+      "n": 897,
+      "mae": 13.28,
+      "me": 6.98,
+      "sd": 16.53,
+      "rmse": 17.93,
+      "pct_5": 29.9,
+      "pct_10": 51.2,
+      "pct_15": 66.4
+    },
+    "gbdt_sbp": {
+      "n": 897,
+      "mae": 19.43,
+      "me": 9.54,
+      "sd": 23.06,
+      "rmse": 24.94,
+      "pct_5": 16.6,
+      "pct_10": 32.1,
+      "pct_15": 44.6
+    },
+    "gbdt_dbp": {
+      "n": 897,
+      "mae": 9.45,
+      "me": 4.21,
+      "sd": 11.69,
+      "rmse": 12.42,
+      "pct_5": 36.9,
+      "pct_10": 60.5,
+      "pct_15": 80.4
+    }
+  },
+  "top_sbp_features": [
+    [
+      "apg_c_a",
+      0.401
+    ],
+    [
+      "apg_b_a",
+      0.249
+    ],
+    [
+      "width_25_ratio",
+      0.237
+    ],
+    [
+      "age_years",
+      0.144
+    ],
+    [
+      "pulse_bpm",
+      0.111
+    ],
+    [
+      "bmi",
+      0.096
+    ],
+    [
+      "crest_time_ratio",
+      0.062
+    ],
+    [
+      "min_vpg",
+      0.026
+    ]
+  ]
+}

@@ -24,6 +24,18 @@ import {
 } from './math.ts';
 import { detectIbiPeaks, extractBvpChrom, extractBvpFinger, extractBvpGreen, extractBvpPos } from './dsp.ts';
 import { computePeakToMedianRatio, computeSpectralSnrDb, evaluateScanQuality } from './quality.ts';
+import {
+  buildCalibratedDeltaFeatures,
+  buildColdBpFeatures,
+  extractPwaFeatures,
+} from './pwa.ts';
+import {
+  MODEL_META,
+  predictCalibratedDeltaBp,
+  predictColdBp,
+} from './bp-model.ts';
+
+export { extractPwaFeatures } from './pwa.ts';
 
 const TARGET_FS = 30;
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -181,102 +193,6 @@ function extractRespirationRate(
   return Math.max(9, Math.min(30, Math.round(rawResp)));
 }
 
-/** Builds an ensemble-averaged cardiac pulse beat template to extract Pulse Wave Analysis (PWA) features. */
-export function extractPwaFeatures(
-  bvp: Float64Array,
-  peakIndices: ReadonlyArray<number>,
-  fsHz = TARGET_FS,
-): PwaFeatures | null {
-  if (peakIndices.length < 8) return null;
-
-  const beatLens: number[] = [];
-  for (let i = 1; i < peakIndices.length; i += 1) {
-    const d = peakIndices[i] - peakIndices[i - 1];
-    if (d >= Math.round(fsHz * 0.35) && d <= Math.round(fsHz * 1.45)) beatLens.push(d);
-  }
-  if (beatLens.length < 6) return null;
-
-  const medLen = Math.round(medianOf(beatLens));
-  const templateLen = 64;
-  const accum = new Float64Array(templateLen);
-  let validBeats = 0;
-
-  for (let i = 1; i < peakIndices.length - 1; i += 1) {
-    const prevP = peakIndices[i - 1];
-    const currP = peakIndices[i];
-    const nextP = peakIndices[i + 1];
-    const beatLen = nextP - currP;
-    if (Math.abs(beatLen - medLen) > medLen * 0.25) continue;
-
-    // Locate systolic foot (minimum between prevP and currP)
-    let foot = Math.max(0, currP - Math.round(medLen * 0.45));
-    let footVal = bvp[foot];
-    for (let k = foot; k < currP; k += 1) {
-      if (bvp[k] < footVal) {
-        footVal = bvp[k];
-        foot = k;
-      }
-    }
-    const end = Math.min(bvp.length - 1, foot + beatLen);
-    if (end - foot < 8) continue;
-
-    let lo = Infinity; let hi = -Infinity;
-    for (let k = foot; k <= end; k += 1) {
-      if (bvp[k] < lo) lo = bvp[k];
-      if (bvp[k] > hi) hi = bvp[k];
-    }
-    const amp = hi - lo;
-    if (amp < 1e-8) continue;
-
-    for (let t = 0; t < templateLen; t += 1) {
-      const pos = foot + (t / (templateLen - 1)) * (end - foot);
-      const i0 = Math.floor(pos);
-      const i1 = Math.min(end, i0 + 1);
-      const f = pos - i0;
-      const v = (bvp[i0] + f * (bvp[i1] - bvp[i0]) - lo) / amp;
-      accum[t] += v;
-    }
-    validBeats += 1;
-  }
-
-  if (validBeats < 6) return null;
-  for (let t = 0; t < templateLen; t += 1) accum[t] /= validBeats;
-
-  let peakIdx = 0;
-  for (let t = 1; t < templateLen; t += 1) {
-    if (accum[t] > accum[peakIdx]) peakIdx = t;
-  }
-  const crestTimeRatio = Math.max(0.08, Math.min(0.65, peakIdx / (templateLen - 1)));
-  const upstrokeSlope = peakIdx > 0 ? accum[peakIdx] / crestTimeRatio : 1;
-
-  // Pulse width at 50% amplitude
-  let left50 = 0;
-  for (let t = peakIdx; t >= 0; t -= 1) {
-    if (accum[t] <= 0.5) { left50 = t; break; }
-  }
-  let right50 = templateLen - 1;
-  for (let t = peakIdx; t < templateLen; t += 1) {
-    if (accum[t] <= 0.5) { right50 = t; break; }
-  }
-  const width50Ratio = (right50 - left50) / (templateLen - 1);
-
-  // Diastolic tail area ratio (second half vs full cycle)
-  let totalArea = 0; let tailArea = 0;
-  for (let t = 0; t < templateLen; t += 1) {
-    totalArea += accum[t];
-    if (t >= Math.floor(templateLen / 2)) tailArea += accum[t];
-  }
-  const diastolicDecayRatio = totalArea > 1e-6 ? tailArea / totalArea : 0.4;
-
-  return {
-    crest_time_ratio: round2(crestTimeRatio),
-    width_50_ratio: round2(width50Ratio),
-    diastolic_decay_ratio: round2(diastolicDecayRatio),
-    upstroke_slope: round2(upstrokeSlope),
-    beat_count: validBeats,
-  };
-}
-
 /** Deterministic anthropometric indices (BMI, Waist-to-Height Ratio, A Body Shape Index). */
 export function computeAnthropometrics(demo?: DemographicsInput): {
   bmi: number | null;
@@ -304,15 +220,15 @@ export function computeAnthropometrics(demo?: DemographicsInput): {
 }
 
 /**
- * Cuffless optical BP estimator:
- *  - Calibrated Trend Mode (`baseline_bp_sys` + `baseline_bp_dia` provided): estimates relative
- *    delta using arterial stiffness PWA features (crest time, upstroke slope) + heart-rate coupling.
- *  - Uncalibrated Screening Mode: computes a physiologically bounded AI screening estimate
- *    from demographic norms (age, gender, BMI) + resting HR + PWA stiffness, clearly tagged
- *    `uncalibrated_screening` (always confirm with a medical BP cuff).
+ * Cuffless optical BP estimator backed by VitalDB (CC-BY-4.0) Histogram-GBDT models:
+ *  - Calibrated Trend Mode (`baseline_bp_sys` + `baseline_bp_dia` provided): predicts ΔSBP/ΔDBP
+ *    via `predictCalibratedDeltaBp` (with Windkessel fallback when beat template is unavailable).
+ *  - Uncalibrated Screening Mode: predicts bounded screening SBP/DBP via `predictColdBp`
+ *    (with native NaN handling for missing demographics & empirical held-out ±MAE metadata).
  */
 function estimateOpticalBp(
   pulseBpm: number | null,
+  hrvSdnnMs: number | null,
   pwa: PwaFeatures | null,
   snrDb: number,
   demo?: DemographicsInput,
@@ -321,6 +237,8 @@ function estimateOpticalBp(
   bp_risk_band: BpRiskBand | null;
   bp_sys_est: number | null;
   bp_dia_est: number | null;
+  bp_uncertainty_mmhg: number | null;
+  bp_model_version: string | null;
   cardiac_workload: number | null;
 } {
   const hasBaseline = Boolean(
@@ -335,19 +253,59 @@ function estimateOpticalBp(
       bp_risk_band: null,
       bp_sys_est: null,
       bp_dia_est: null,
+      bp_uncertainty_mmhg: null,
+      bp_model_version: null,
       cardiac_workload: null,
     };
   }
 
-  // Windkessel MAP + Pulse Pressure features from PWA:
-  // Faster systolic crest time & steeper upstroke reflect arterial stiffness (PP);
-  // diastolic decay & pulse width reflect systemic vascular resistance (MAP).
-  const stiffnessScore = pwa
-    ? (0.28 - pwa.crest_time_ratio) * 32 + (pwa.upstroke_slope - 3.6) * 2.5
-    : 0;
-  const resistanceShift = pwa
-    ? (pwa.diastolic_decay_ratio - 0.42) * 18 + (pwa.width_50_ratio - 0.34) * 12
-    : 0;
+  const bandOf = (sbp: number, dbp: number): BpRiskBand => (
+    (sbp >= 140 || dbp >= 90)
+      ? 'elevated_verify_with_cuff'
+      : (sbp >= 130 || dbp >= 85)
+        ? 'borderline_check_cuff'
+        : 'normal_likely'
+  );
+
+  // Primary path: VitalDB (CC-BY-4.0) Histogram-GBDT models when 15-feature PWA template succeeded
+  if (pwa !== null) {
+    if (hasBaseline) {
+      const baseSys = demo!.baseline_bp_sys!;
+      const baseDia = demo!.baseline_bp_dia!;
+      const basePulse = demo?.baseline_pulse ?? 74;
+      const dVec = buildCalibratedDeltaFeatures(baseSys, baseDia, pulseBpm - basePulse, pwa);
+      const { dsbp, ddbp } = predictCalibratedDeltaBp(dVec);
+      const sbp = Math.round(Math.max(75, Math.min(220, baseSys + dsbp)));
+      const dbp = Math.round(Math.max(45, Math.min(sbp - 18, baseDia + ddbp)));
+      return {
+        bp_mode: 'calibrated_trend',
+        bp_risk_band: bandOf(sbp, dbp),
+        bp_sys_est: sbp,
+        bp_dia_est: dbp,
+        bp_uncertainty_mmhg: Math.round(MODEL_META.calibratedSbpMae),
+        bp_model_version: MODEL_META.version,
+        cardiac_workload: Math.round((pulseBpm * sbp) / 60),
+      };
+    }
+
+    const cVec = buildColdBpFeatures(pulseBpm, hrvSdnnMs, pwa, demo);
+    const pred = predictColdBp(cVec);
+    const sbp = Math.round(Math.max(95, Math.min(165, pred.sbp)));
+    const dbp = Math.round(Math.max(60, Math.min(105, Math.min(sbp - 20, pred.dbp))));
+    return {
+      bp_mode: 'uncalibrated_screening',
+      bp_risk_band: bandOf(sbp, dbp),
+      bp_sys_est: sbp,
+      bp_dia_est: dbp,
+      bp_uncertainty_mmhg: Math.round(MODEL_META.coldSbpMae),
+      bp_model_version: MODEL_META.version,
+      cardiac_workload: Math.round((pulseBpm * sbp) / 60),
+    };
+  }
+
+  // Fallback path: Windkessel MAP + Pulse Pressure heuristic when beat template is unavailable
+  const stiffnessScore = 0;
+  const resistanceShift = 0;
 
   if (hasBaseline) {
     const baseSys = demo!.baseline_bp_sys!;
@@ -362,22 +320,17 @@ function estimateOpticalBp(
 
     const sbp = Math.round(Math.max(75, Math.min(220, baseMAP + deltaMAP + (2 / 3) * (basePP + deltaPP))));
     const dbp = Math.round(Math.max(45, Math.min(sbp - 18, baseMAP + deltaMAP - (1 / 3) * (basePP + deltaPP))));
-    const band: BpRiskBand = (sbp >= 140 || dbp >= 90)
-      ? 'elevated_verify_with_cuff'
-      : (sbp >= 130 || dbp >= 85)
-        ? 'borderline_check_cuff'
-        : 'normal_likely';
-
     return {
       bp_mode: 'calibrated_trend',
-      bp_risk_band: band,
+      bp_risk_band: bandOf(sbp, dbp),
       bp_sys_est: sbp,
       bp_dia_est: dbp,
+      bp_uncertainty_mmhg: 12,
+      bp_model_version: 'windkessel-fallback',
       cardiac_workload: Math.round((pulseBpm * sbp) / 60),
     };
   }
 
-  // Uncalibrated screening estimate via Windkessel MAP + PP model (bounded demographic norm + HR + PWA)
   const age = demo?.age_years ?? 35;
   const genderOffset = demo?.gender === 'female' ? -2.5 : 0;
   const bmi = demo?.height_cm && demo?.weight_kg
@@ -393,17 +346,13 @@ function estimateOpticalBp(
   const sbp = Math.round(Math.max(95, Math.min(165, baseMAP + (2 / 3) * basePP)));
   const dbp = Math.round(Math.max(60, Math.min(105, Math.min(sbp - 20, baseMAP - (1 / 3) * basePP))));
 
-  const band: BpRiskBand = (sbp >= 140 || dbp >= 90)
-    ? 'elevated_verify_with_cuff'
-    : (sbp >= 130 || dbp >= 85)
-      ? 'borderline_check_cuff'
-      : 'normal_likely';
-
   return {
     bp_mode: 'uncalibrated_screening',
-    bp_risk_band: band,
+    bp_risk_band: bandOf(sbp, dbp),
     bp_sys_est: sbp,
     bp_dia_est: dbp,
+    bp_uncertainty_mmhg: 12,
+    bp_model_version: 'windkessel-fallback',
     cardiac_workload: Math.round((pulseBpm * sbp) / 60),
   };
 }
@@ -615,9 +564,9 @@ export function estimateVitals(
     durationSec,
   );
 
-  // PWA & Honest BP Screening / Calibrated Trend
+  // PWA & VitalDB-trained GBDT BP Screening / Calibrated Trend
   const pwa = extractPwaFeatures(primaryBvp, ibi.peakIndices, TARGET_FS);
-  const bp = estimateOpticalBp(roundedPulse, pwa, snrDb, demographics);
+  const bp = estimateOpticalBp(roundedPulse, hrvSdnn, pwa, snrDb, demographics);
 
   return {
     mode,

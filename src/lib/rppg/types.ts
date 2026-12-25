@@ -85,9 +85,20 @@ export interface ScanQualityReport {
 
 export interface PwaFeatures {
   crest_time_ratio: number;
+  diastolic_time_ratio: number;
+  width_25_ratio: number;
   width_50_ratio: number;
+  width_75_ratio: number;
+  systolic_area_ratio: number;
   diastolic_decay_ratio: number;
   upstroke_slope: number;
+  downstroke_slope: number;
+  inflection_point_area: number;
+  max_vpg: number;
+  min_vpg: number;
+  apg_b_a: number;
+  apg_c_a: number;
+  apg_d_a: number;
   beat_count: number;
 }
 
@@ -103,6 +114,8 @@ export interface SehatScanResult {
   bp_risk_band: BpRiskBand | null;
   bp_sys_est: number | null;
   bp_dia_est: number | null;
+  bp_uncertainty_mmhg?: number | null;
+  bp_model_version?: string | null;
   cardiac_workload: number | null;
   bmi: number | null;
   whtr: number | null;

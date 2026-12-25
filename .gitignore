@@ -10,3 +10,7 @@ coverage/
 Thumbs.db
 next-env.d.ts
 tsconfig.tsbuildinfo
+ml/data/
+ml/.venv/
+ml/__pycache__/
+*.pyc

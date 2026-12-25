@@ -11,7 +11,8 @@
 ![Dependencies](https://img.shields.io/badge/External%20ML%2FWASM-Zero-3b82f6?style=for-the-badge)
 ![Scan Time](https://img.shields.io/badge/Scan%20Time-30%20Seconds-0d9f8f?style=for-the-badge)
 ![Language](https://img.shields.io/badge/UI-English%20%2B%20Roman%20Urdu-8b5cf6?style=for-the-badge)
-![Tests](https://img.shields.io/badge/DSP%20Tests-12%2F12%20Passing-10b981?style=for-the-badge)
+![Tests](https://img.shields.io/badge/DSP%20%2B%20ML%20Tests-14%2F14%20Passing-10b981?style=for-the-badge)
+![Dataset](https://img.shields.io/badge/BP%20Pre--Training-VitalDB%20CC--BY--4.0-10b981?style=for-the-badge)
 
 </div>
 
@@ -119,10 +120,47 @@ A safe medical platform **never fabricates vitals**. Sehat Scan clearly separate
 | **Heart Rate (bpm)** | Facial rPPG / Finger PPG | Strong screening accuracy when stationary |
 | **HRV (SDNN) & Mental Stress** | Facial rPPG / Finger PPG | Ultra-short-term (30s) autonomic trend |
 | **Breathing Rate (/min)** | Smart Fusion (RIAV/RSA/Env) | Reported only when modulators agree cleanly |
-| **Blood Pressure (Upper / Lower mmHg)** | Windkessel PWA Model | **Screening estimate (`±10 mmHg`)** — calibrated trend with 90-day cuff baseline; always confirm abnormal values with a medical BP cuff |
+| **Blood Pressure (Upper / Lower mmHg)** | **VitalDB-GBDT v1** (`CC-BY-4.0`) | **Trained ML screening estimate** (`64 KB` pure-TS trees, zero WASM); calibrated trend with 90-day cuff baseline. Always confirm abnormal BP with a medical cuff |
 | **MAP & Cardiac Workload** | Derived from HR × SBP | Pre-consultation cardiovascular context |
 | **Body Temperature (°F / °C)** | Not supported | **Requires infrared/digital thermometer** |
 | **Oxygen Saturation (SpO₂ %)** | Not supported | **Requires dual-wavelength pulse oximeter** |
+
+---
+
+## Tier 1 Commercial-Safe ML Benchmark (VitalDB `CC-BY-4.0`)
+
+Sehat Scan replaces hand-tuned BP offsets with a **64.1 KB pure-TypeScript Histogram-GBDT ensemble** (`vitaldb-gbdt-v1`, 45 regularized trees, `max_depth=4`, native `NaN` demographic routing) trained on **150 adult patients** (`105` train / `22` val / `23` strictly unseen held-out test · `5,945` clean 30s PPG/ART windows · `5,795` calibration pairs) from **[VitalDB](https://vitaldb.net/) (`CC-BY-4.0`, commercial use permitted with attribution)**:
+
+### Cold-Start Screening Mode (Unseen Patients, No Prior Cuff)
+
+| Model | Target | MAE (mmHg) | SD (mmHg) | ≤ ±10 mmHg | ≤ ±15 mmHg |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Previous Windkessel Heuristic | SBP (Upper) | 21.36 | 22.86 | 26.2% | 36.5% |
+| **Tier 1 GBDT (`vitaldb-gbdt-v1`)** | **SBP (Upper)** | **17.39** *(−3.97)* | 21.27 | **34.0%** | **50.7%** |
+| Previous Windkessel Heuristic | DBP (Lower) | 20.49 | 12.61 | 19.7% | 34.7% |
+| **Tier 1 GBDT (`vitaldb-gbdt-v1`)** | **DBP (Lower)** | **10.27** *(−10.22)* | 11.91 | **53.3%** | **75.9%** |
+
+### 1-Cuff Calibrated Trend Mode (Unseen Patients, 1 Prior Reading)
+
+| Model | Target | MAE (mmHg) | SD (mmHg) | ≤ ±10 mmHg | ≤ ±15 mmHg |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Naive Baseline Hold | SBP (Upper) | 29.95 | 34.11 | 23.6% | 36.9% |
+| Previous Windkessel Calibrated | SBP (Upper) | 27.42 | 32.35 | 26.1% | 39.0% |
+| **Tier 1 Delta GBDT (`vitaldb-gbdt-v1`)** | **SBP (Upper)** | **19.43** *(−7.99)* | 23.06 | **32.1%** | **44.6%** |
+| Naive Baseline Hold | DBP (Lower) | 15.08 | 18.10 | 47.9% | 61.2% |
+| Previous Windkessel Calibrated | DBP (Lower) | 13.28 | 16.53 | 51.2% | 66.4% |
+| **Tier 1 Delta GBDT (`vitaldb-gbdt-v1`)** | **DBP (Lower)** | **9.45** *(−3.83)* | 11.69 | **60.5%** | **80.4%** |
+
+> **Python-vs-TypeScript numerical parity:** Max error **`0.000057 mmHg`** across 100 real held-out VitalDB test samples (including `NaN`-masked demographics). Full report: [`ml/reports/benchmark_report.md`](ml/reports/benchmark_report.md).
+>
+> *Why are intraoperative VitalDB MAEs larger than resting-home claims?* VitalDB records surgical patients undergoing anesthesia, where blood pressure fluctuates rapidly (±30 mmHg swings). Because **SehatYaar.pk** serves resting patients at home, the included zero-PII calibration flywheel lets you fine-tune on real Pakistani paired-cuff scans to close the domain gap:
+> ```bash
+> python ml/fetch_vitaldb.py
+> python ml/train_bp_models.py --clinic-csv sehatyaar_paired_scans.csv
+> python ml/export_ts_model.py
+> ```
+
+**VitalDB Attribution (`CC-BY-4.0`):** Lee HC, Park Y, Yoon SB, Yang SM, Park D, Jung CW. *VitalDB, a high-fidelity multi-parameter vital signs database in surgical patients.* Sci Data. 2022;9(1):279.
 
 ---
 
@@ -154,15 +192,26 @@ sehat-scan/
 │       ├── dsp.ts                    # POS, CHROM, Green, Finger PPG, parabolic IBI
 │       ├── roi.ts                    # 3-patch face tracker, YCbCr HDI, finger contact
 │       ├── quality.ts                # 5-gate optical Signal Quality Monitor
-│       ├── vitals.ts                 # Multi-ROI fusion, Smart Fusion RR, Windkessel BP
+│       ├── pwa.ts                    # Shared 20-feature PWA / VPG / APG morphology extractor
+│       ├── bp-model.ts               # Auto-generated 64 KB VitalDB-GBDT v1 pure-TS evaluator
+│       ├── vitals.ts                 # Multi-ROI fusion, Smart Fusion RR, GBDT/Windkessel BP
 │       ├── session.ts                # 30s valid-time state machine (pauses on motion)
 │       └── index.ts                  # Public barrel export
+├── ml/
+│   ├── features.py                   # Bit-identical Python mirror of PWA/VPG/APG extractor
+│   ├── fetch_vitaldb.py              # VitalDB (CC-BY-4.0) 30 Hz PPG/ART ingestion pipeline
+│   ├── train_bp_models.py            # Subject-disjoint GBDT training + Windkessel benchmark
+│   ├── export_ts_model.py            # Pure-TS tree compiler + parity fixture exporter
+│   └── reports/benchmark_report.md   # Reproducible held-out MAE / SD / BHS report
 ├── integrations/
+│   ├── sehatyaar-calibration-flywheel.ts  # Zero-PII paired-cuff CSV collector for sehatyaar.pk
 │   ├── hms-telehealth-api.ts         # Express + SQLite telehealth token & cold-start API
 │   └── ai-triage-widget.js           # Drop-in JS widget for SehatYaar AI triage
 ├── test/
 │   ├── rppg-dsp.test.ts              # HR 48–155 bpm, HRV, harmonic immunity, pause tests
-│   └── rppg-quality-roi.test.ts      # 5-gate rejection, Fitzpatrick V, multi-ROI, BP tests
+│   ├── rppg-quality-roi.test.ts      # 5-gate rejection, Fitzpatrick V, multi-ROI, BP tests
+│   ├── rppg-bp-parity.test.ts        # 100-sample Python-vs-TS GBDT parity + flywheel tests
+│   └── fixtures/bp-parity.json       # Held-out VitalDB parity fixture
 └── docs/assets/
     ├── scan-live.jpg                 # Anonymized live mobile scan screenshot
     └── scan-results.jpg              # Final 8-metric doctor-ready vitals screenshot
@@ -196,7 +245,7 @@ Because mobile browsers block camera access over plain HTTP LAN IPs, expose port
 
 ## Automated Verification Suite
 
-Run `npm test` to execute all **12 mathematical & optical safety tests** directly in Node (no browser required):
+Run `npm test` to execute all **14 mathematical, ML parity & optical safety tests** directly in Node (no browser required):
 
 - Zero-phase `filtfilt` peak alignment & irregular-FPS linear resampling
 - Heart rate accuracy across **48 bpm** (bradycardia), **72 bpm** (normal), **115 bpm** (febrile), and **155 bpm** (tachycardia) under 15% lighting drift + FPS jitter

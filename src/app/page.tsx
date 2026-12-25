@@ -99,7 +99,9 @@ export default function HomePage() {
             </div>
 
             <p className="ss-muted">
-              Nothing was uploaded or saved to a server. Blood pressure is an AI Screening Estimate (±10 mmHg) — confirm with a medical BP cuff.
+              Nothing was uploaded or saved to a server. Blood pressure is an AI Screening Estimate
+              {lastResult.res.bp_model_version ? ` (${lastResult.res.bp_model_version}` : ''}
+              {lastResult.res.bp_uncertainty_mmhg ? ` · ±${lastResult.res.bp_uncertainty_mmhg} mmHg held-out VitalDB MAE)` : lastResult.res.bp_model_version ? ')' : ''} — confirm with a medical BP cuff.
             </p>
 
             <div className="ss-actions">

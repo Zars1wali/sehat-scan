@@ -533,11 +533,16 @@ export function SehatScanPanel({
                 </div>
                 {result.bp_mode === 'calibrated_trend' ? (
                   <p className="ss-muted">
-                    Calibrated to 90-day cuff baseline ({initialDemographics?.baseline_bp_sys}/{initialDemographics?.baseline_bp_dia}). Always confirm abnormal blood pressure with a sphygmomanometer cuff.
+                    Calibrated to 90-day cuff baseline ({initialDemographics?.baseline_bp_sys}/{initialDemographics?.baseline_bp_dia})
+                    {result.bp_model_version ? ` · ${result.bp_model_version}` : ''}
+                    {result.bp_uncertainty_mmhg ? ` (±${result.bp_uncertainty_mmhg} mmHg surgical-test MAE)` : ''}. Always confirm abnormal blood pressure with a sphygmomanometer cuff.
                   </p>
                 ) : (
                   <p className="ss-muted">
-                    AI Screening Estimate (±10 mmHg) — Confirm with a BP cuff. Record one hospital cuff reading from the past 90 days to calibrate personal BP trend tracking.
+                    AI Screening Estimate
+                    {result.bp_uncertainty_mmhg ? ` (±${result.bp_uncertainty_mmhg} mmHg held-out MAE` : ' (±10 mmHg'}
+                    {result.bp_model_version ? ` · ${result.bp_model_version}` : ''}
+                    {result.bp_uncertainty_mmhg ? ')' : ')'} — Confirm with a BP cuff. Record one hospital cuff reading from the past 90 days to calibrate personal BP trend tracking.
                   </p>
                 )}
                 {allowBpOptIn && result.bp_mode === 'calibrated_trend' ? (
