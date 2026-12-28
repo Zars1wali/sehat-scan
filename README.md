@@ -11,8 +11,10 @@
 ![Dependencies](https://img.shields.io/badge/External%20ML%2FWASM-Zero-3b82f6?style=for-the-badge)
 ![Scan Time](https://img.shields.io/badge/Scan%20Time-30%20Seconds-0d9f8f?style=for-the-badge)
 ![Language](https://img.shields.io/badge/UI-English%20%2B%20Roman%20Urdu-8b5cf6?style=for-the-badge)
-![Tests](https://img.shields.io/badge/DSP%20%2B%20ML%20Tests-14%2F14%20Passing-10b981?style=for-the-badge)
+![Tests](https://img.shields.io/badge/DSP%20%2B%20ML%20Tests-16%2F16%20Passing-10b981?style=for-the-badge)
 ![Dataset](https://img.shields.io/badge/BP%20Pre--Training-VitalDB%20CC--BY--4.0-10b981?style=for-the-badge)
+
+**Live Demo (Try on Your Phone):** [https://sehat-scan-two.vercel.app](https://sehat-scan-two.vercel.app)
 
 </div>
 
